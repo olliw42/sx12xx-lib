@@ -9,6 +9,12 @@
 //*******************************************************
 
 #include "sx126x.h"
+#ifdef MLRS_LINUX
+#include <string.h>
+// spidev drops chip select at the end of every transfer, and the SX126x
+// keeps BUSY high if CS rises before the command is finished. One transfer
+// per command holds CS for the whole opcode and payload.
+#endif
 
 
 // spi
@@ -42,10 +48,20 @@ uint8_t dummy;
 void Sx126xDriverBase::WriteCommand(uint8_t opcode, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    tx[0] = opcode;
+    if (len > 0) memcpy(tx + 1, data, len);
+    SpiSelect();
+    SpiTransfer(tx, rx, 1 + len);
+    _status = rx[0];
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(opcode, &_status);
     if (len > 0) SpiWrite(data, len);
     SpiDeselect();
+#endif
     SetDelay(12); // semtech driver says 12 us // TODO: ??
 }
 
@@ -53,11 +69,22 @@ void Sx126xDriverBase::WriteCommand(uint8_t opcode, uint8_t* data, uint8_t len)
 void Sx126xDriverBase::ReadCommand(uint8_t opcode, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    memset(tx, 0, 2 + len);
+    tx[0] = opcode;
+    SpiSelect();
+    SpiTransfer(tx, rx, 2 + len);
+    _status = rx[0];
+    if (len > 0) memcpy(data, rx + 2, len);
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(opcode, &_status);
     SpiWrite(0); // NOP
     SpiRead(data, len);
     SpiDeselect();
+#endif
     // no delay according to semtech driver // TODO: ??
 }
 
@@ -65,12 +92,24 @@ void Sx126xDriverBase::ReadCommand(uint8_t opcode, uint8_t* data, uint8_t len)
 void Sx126xDriverBase::WriteRegister(uint16_t adr, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    tx[0] = SX126X_CMD_WRITE_REGISTER;
+    tx[1] = (adr & 0xFF00) >> 8;
+    tx[2] = adr & 0x00FF;
+    if (len > 0) memcpy(tx + 3, data, len);
+    SpiSelect();
+    SpiTransfer(tx, rx, 3 + len);
+    _status = rx[0];
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(SX126X_CMD_WRITE_REGISTER, &_status);
     SpiWrite((adr & 0xFF00) >> 8);
     SpiWrite(adr & 0x00FF);
     SpiWrite(data, len);
     SpiDeselect();
+#endif
     SetDelay(12); // semtech driver says 12 us // TODO: ??
 }
 
@@ -78,6 +117,18 @@ void Sx126xDriverBase::WriteRegister(uint16_t adr, uint8_t* data, uint8_t len)
 void Sx126xDriverBase::ReadRegister(uint16_t adr, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    memset(tx, 0, 4 + len);
+    tx[0] = SX126X_CMD_READ_REGISTER;
+    tx[1] = (adr & 0xFF00) >> 8;
+    tx[2] = adr & 0x00FF;
+    SpiSelect();
+    SpiTransfer(tx, rx, 4 + len);
+    _status = rx[0];
+    if (len > 0) memcpy(data, rx + 4, len);
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(SX126X_CMD_READ_REGISTER, &_status);
     SpiWrite((adr & 0xFF00) >> 8);
@@ -85,6 +136,7 @@ void Sx126xDriverBase::ReadRegister(uint16_t adr, uint8_t* data, uint8_t len)
     SpiWrite(0); // NOP
     SpiRead(data, len);
     SpiDeselect();
+#endif
     // no delay according to semtech driver // TODO: ??
 }
 
@@ -92,11 +144,22 @@ void Sx126xDriverBase::ReadRegister(uint16_t adr, uint8_t* data, uint8_t len)
 void Sx126xDriverBase::WriteBuffer(uint8_t offset, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    tx[0] = SX126X_CMD_WRITE_BUFFER;
+    tx[1] = offset;
+    if (len > 0) memcpy(tx + 2, data, len);
+    SpiSelect();
+    SpiTransfer(tx, rx, 2 + len);
+    _status = rx[0];
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(SX126X_CMD_WRITE_BUFFER, &_status);
     SpiWrite(offset);
     SpiWrite(data, len);
     SpiDeselect();
+#endif
     SetDelay(12); // semtech driver says 12 us // TODO: ??
 }
 
@@ -104,12 +167,24 @@ void Sx126xDriverBase::WriteBuffer(uint8_t offset, uint8_t* data, uint8_t len)
 void Sx126xDriverBase::ReadBuffer(uint8_t offset, uint8_t* data, uint8_t len)
 {
     WaitOnBusy();
+#ifdef MLRS_LINUX
+    uint8_t tx[256], rx[256];
+    memset(tx, 0, 3 + len);
+    tx[0] = SX126X_CMD_READ_BUFFER;
+    tx[1] = offset;
+    SpiSelect();
+    SpiTransfer(tx, rx, 3 + len);
+    _status = rx[0];
+    if (len > 0) memcpy(data, rx + 3, len);
+    SpiDeselect();
+#else
     SpiSelect();
     SpiTransfer(SX126X_CMD_READ_BUFFER, &_status);
     SpiWrite(offset);
     SpiWrite(0); // NOP
     SpiRead(data, len);
     SpiDeselect();
+#endif
     // no delay according to semtech driver // TODO: ??
 }
 
